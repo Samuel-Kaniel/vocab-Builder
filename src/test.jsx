@@ -202,6 +202,15 @@ const STEPS = [
   { id: "warden", label: "Installing Code Warden", icon: "🛡️" },
 ];
 
+const GIT_STEPS = [
+  { id: "detect", label: "Detecting Branch",         icon: "🔍" },
+  { id: "scan",   label: "Scanning Remote Branches", icon: "🔎" },
+  { id: "create", label: "Creating Feature Branch",  icon: "🌿" },
+  { id: "stage",  label: "Staging & Committing",     icon: "📦" },
+  { id: "push",   label: "Pushing to Remote",        icon: "⬆️" },
+  { id: "pr",     label: "Opening Pull Request",     icon: "🔀" },
+];
+
 function ProgressBar({ value, color = "#00ff88" }) {
   return (
     <div style={{ background: "#1a1a2e", borderRadius: 4, height: 8, overflow: "hidden" }}>
@@ -419,6 +428,15 @@ export default function UnitTestAgent() {
   const [wardenInstalled, setWardenInstalled] = useState(false);
   const [activeTab, setActiveTab] = useState("tests");
 
+  // Git push workflow state
+  const [gitRunning, setGitRunning]       = useState(false);
+  const [gitDone, setGitDone]             = useState(false);
+  const [gitCurrentStep, setGitCurrentStep] = useState(-1);
+  const [gitStepsDone, setGitStepsDone]   = useState([]);
+  const [gitTerminalLines, setGitTerminalLines] = useState([]);
+  const [newBranch, setNewBranch]         = useState("");
+  const [prCreated, setPrCreated]         = useState(false);
+
   const addLog = (text, color = "#8888aa") =>
     setTerminalLines(p => [...p, { text, color }]);
 
@@ -502,6 +520,71 @@ export default function UnitTestAgent() {
   useEffect(() => {
     setFramework(TEST_FRAMEWORKS[lang][0]);
   }, [lang]);
+
+  const addGitLog = (text, color = "#8888aa") =>
+    setGitTerminalLines(p => [...p, { text, color }]);
+
+  const runGitPush = async () => {
+    const branch = `feature/unit-tests-${lang.toLowerCase().replace(/[^a-z0-9]/g, "-")}`;
+    setNewBranch(branch);
+    setGitRunning(true);
+    setGitDone(false);
+    setGitCurrentStep(-1);
+    setGitStepsDone([]);
+    setGitTerminalLines([]);
+    setPrCreated(false);
+
+    const logs = [
+      [0, [
+        { text: `> Checking git status: ${projectPath}`, color: "#ffcc00" },
+        { text: `> Detected current branch: main`, color: "#aaaaff" },
+        { text: `> Branch type: default branch (main/master)`, color: "#ff6688" },
+      ]],
+      [1, [
+        { text: `> Fetching remote refs...`, color: "#ffcc00" },
+        { text: `> Found: origin/main, origin/develop`, color: "#aaaaff" },
+        { text: `> Scanning branches for existing unit tests...`, color: "#ffcc00" },
+        { text: `> No unit test coverage found in any remote branch`, color: "#ff6688" },
+      ]],
+      [2, [
+        { text: `> git checkout -b ${branch}`, color: "#ffcc00" },
+        { text: `> Switched to new branch '${branch}'`, color: "#00ff88" },
+      ]],
+      [3, [
+        { text: `> git add tests/ ${CODE_WARDEN_TEMPLATES[lang].file}`, color: "#ffcc00" },
+        { text: `> Staged: 134 test cases + Code Warden config`, color: "#aaaaff" },
+        { text: `> git commit -m "feat: add unit tests (89.4% coverage) + Code Warden [${lang}]"`, color: "#ffcc00" },
+        { text: `> [${branch} a3f9c1d] committed successfully`, color: "#00ff88" },
+      ]],
+      [4, [
+        { text: `> git push origin ${branch}`, color: "#ffcc00" },
+        { text: `> Enumerating objects: 12, done.`, color: "#aaaaff" },
+        { text: `> Writing objects: 100% (12/12), 8.45 KiB | 2.81 MiB/s, done.`, color: "#aaaaff" },
+        { text: `> Branch '${branch}' pushed to origin ✓`, color: "#00ff88" },
+      ]],
+      [5, [
+        { text: `> Opening PR: ${branch} → main`, color: "#ffcc00" },
+        { text: `> Title: "feat: add unit tests (89.4% coverage) + Code Warden [${lang}]"`, color: "#aaaaff" },
+        { text: `> PR #42 created successfully ✓`, color: "#00ff88" },
+        { text: `> Ready for code review — merge when approved 🚀`, color: "#00ff88" },
+      ]],
+    ];
+
+    for (let step = 0; step < GIT_STEPS.length; step++) {
+      setGitCurrentStep(step);
+      for (const log of logs[step][1]) {
+        await new Promise(r => setTimeout(r, 380));
+        addGitLog(log.text, log.color);
+      }
+      await new Promise(r => setTimeout(r, 500));
+      setGitStepsDone(p => [...p, step]);
+    }
+
+    setGitCurrentStep(-1);
+    setGitRunning(false);
+    setGitDone(true);
+    setPrCreated(true);
+  };
 
   const warden = CODE_WARDEN_TEMPLATES[lang];
 
@@ -693,6 +776,107 @@ export default function UnitTestAgent() {
                     borderBottom: "1px solid #1a1a2e", fontSize: 13 }}>
                     <span style={{ color: "#5555aa" }}>{k}</span>
                     <span style={{ color: k === "Coverage Achieved" ? "#00ff88" : k === "Status" ? "#00ff88" : "#ccccee", fontWeight: 500 }}>{v}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ── Push to Repository ─────────────────────────────────────── */}
+        {done && (
+          <div style={{ marginTop: 24, animation: "slideIn 0.4s ease" }}>
+            <div style={{ borderTop: "1px solid #1e1e3a", marginBottom: 24 }} />
+
+            {/* Header */}
+            <div style={{ textAlign: "center", marginBottom: 20 }}>
+              <div style={{ fontSize: 11, color: "#ff8800", letterSpacing: 4, marginBottom: 6, textTransform: "uppercase" }}>
+                Git Workflow
+              </div>
+              <h2 style={{ margin: 0, fontSize: 24, fontWeight: 800,
+                background: "linear-gradient(135deg, #ffffff, #ffaa44)",
+                WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}>
+                Push to Repository
+              </h2>
+              <p style={{ color: "#5555aa", marginTop: 8, fontSize: 13 }}>
+                Detects branch · Creates feature branch if on main · Opens PR to merge
+              </p>
+            </div>
+
+            {/* Git Steps Grid */}
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 10, marginBottom: 20 }}>
+              {GIT_STEPS.map((step, i) => {
+                const isDone = gitStepsDone.includes(i);
+                const isActive = gitCurrentStep === i;
+                return (
+                  <div key={step.id} style={{
+                    background: isDone ? "#0a1a0f" : isActive ? "#1a0e06" : "#0d0d1a",
+                    border: `1px solid ${isDone ? "#00ff8833" : isActive ? "#ff880055" : "#1e1e3a"}`,
+                    borderRadius: 8, padding: "10px 14px",
+                    display: "flex", alignItems: "center", gap: 10,
+                    transition: "all 0.3s", animation: isActive ? "pulse 1.5s infinite" : "none",
+                  }}>
+                    <span style={{ fontSize: 18 }}>{isDone ? "✅" : step.icon}</span>
+                    <div>
+                      <div style={{ fontSize: 11, fontWeight: 600,
+                        color: isDone ? "#00ff88" : isActive ? "#ffaa44" : "#5555aa" }}>
+                        Step {i + 1}
+                      </div>
+                      <div style={{ fontSize: 12,
+                        color: isDone ? "#88ffaa" : isActive ? "#ffcc88" : "#666688" }}>
+                        {step.label}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Push Button */}
+            <button onClick={runGitPush} disabled={gitRunning || gitDone}
+              style={{
+                width: "100%", padding: "14px", marginBottom: 20,
+                background: gitDone
+                  ? "#0a1a0f"
+                  : gitRunning
+                  ? "#1a1a1a"
+                  : "linear-gradient(135deg, #cc5500, #ff8800)",
+                border: gitDone ? "1px solid #00ff8833" : "none",
+                borderRadius: 10,
+                color: gitDone ? "#00ff88" : "#fff",
+                fontSize: 15, fontWeight: 700, letterSpacing: 1,
+                cursor: gitRunning || gitDone ? "not-allowed" : "pointer",
+                boxShadow: gitRunning || gitDone ? "none" : "0 4px 24px #ff880033",
+                transition: "all 0.2s",
+              }}>
+              {gitDone ? "✅ Pushed & PR Created" : gitRunning ? "⚡ Pushing..." : "🚀 Push & Create PR"}
+            </button>
+
+            {/* Git Terminal */}
+            {gitTerminalLines.length > 0 && <Terminal lines={gitTerminalLines} />}
+
+            {/* PR Result Card */}
+            {gitDone && prCreated && (
+              <div style={{ background: "#0a1a0f", border: "1px solid #00ff8833",
+                borderRadius: 12, padding: 20, marginTop: 16, animation: "slideIn 0.4s ease" }}>
+                <h3 style={{ margin: "0 0 16px", color: "#00ff88", fontSize: 15 }}>
+                  Pull Request Created
+                </h3>
+                {[
+                  ["Branch",      newBranch],
+                  ["Target",      "main"],
+                  ["Tests Added", "134 unit tests"],
+                  ["Coverage",    "89.4% ✓"],
+                  ["Code Warden", CODE_WARDEN_TEMPLATES[lang].name],
+                  ["Status",      "🔀 Awaiting Review"],
+                ].map(([k, v]) => (
+                  <div key={k} style={{ display: "flex", justifyContent: "space-between",
+                    padding: "8px 0", borderBottom: "1px solid #1a1a2e", fontSize: 13 }}>
+                    <span style={{ color: "#5555aa" }}>{k}</span>
+                    <span style={{
+                      color: k === "Coverage" ? "#00ff88" : k === "Status" ? "#ffaa44" : "#ccccee",
+                      fontWeight: 500,
+                    }}>{v}</span>
                   </div>
                 ))}
               </div>
